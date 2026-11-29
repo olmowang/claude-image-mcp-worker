@@ -17,7 +17,9 @@ export async function authorize(request, env, oauth) {
       const { handle, headers } = await oauth.beginConsent(authRequest);
       headers.set("Content-Type", "text/html; charset=utf-8");
       headers.set("Cache-Control", "no-store");
-      headers.set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+      // Browsers can check form-action again on the redirect after the local POST.
+      const callbackOrigin = new URL(authRequest.redirectUri).origin;
+      headers.set("Content-Security-Policy", `default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' ${callbackOrigin}`);
       headers.set("Referrer-Policy", "no-referrer");
       return new Response(consentPage(details, authRequest.redirectUri, handle), { headers });
     }
