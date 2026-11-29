@@ -9,55 +9,6 @@ An image generation MCP server on Cloudflare Workers. It lets Claude generate an
 | [Option 1: Single-file Worker](#option-1-single-file-worker) | Fixed Bearer token in a request header | Paste [`worker.js`](worker.js) into the Cloudflare dashboard |
 | [Option 2: OAuth](#option-2-oauth) | OAuth sign-in | Deploy [`oauth/`](oauth/) with Wrangler |
 
-## Option 2: OAuth
-
-Use this option to sign in from Claude. The Worker runs Cloudflare's stateless Agents SDK MCP handler and OAuth Provider. A dedicated KV namespace holds OAuth state. Image generation, editing, signed uploads, and downloads continue to use R2.
-
-### 1. Set up Cloudflare resources
-
-Run these commands in the cloned repository. Wrangler opens a browser to sign in to Cloudflare.
-
-```bash
-cd oauth
-npm ci
-npx wrangler login
-npx wrangler kv namespace create image-mcp-oauth
-```
-
-Edit [`oauth/wrangler.jsonc`](oauth/wrangler.jsonc). Set the Worker name, the namespace ID for `OAUTH_KV`, the R2 bucket name for `BUCKET`, and `PUBLIC_ORIGIN` to the exact HTTPS origin you will assign to the Worker, for example `https://img.example.com`. Configure a seven-day object lifecycle rule on the bucket. If you have an existing deployment, you can reuse its bucket, objects, and lifecycle rule.
-
-### 2. Configure secrets and deploy
-
-For a fresh deployment, create a private `.dev.vars` file inside `oauth/` and replace the sample values. Use a password manager to generate an independent strong password and signing key. `AUTH_PASSWORD` needs at least 16 characters. Keep the file out of version control.
-
-```dotenv
-OPENAI_API_KEY=your-OpenAI-API-key
-DOWNLOAD_SIGNING_KEY=your-random-signing-key
-AUTH_PASSWORD=your-random-login-password
-```
-
-```bash
-npx wrangler deploy --secrets-file .dev.vars
-```
-
-When upgrading an existing Worker, you can include only the new `AUTH_PASSWORD` in `--secrets-file` to retain the Worker's existing `OPENAI_API_KEY` and `DOWNLOAD_SIGNING_KEY`. In the Cloudflare dashboard, add the custom domain under **Settings → Domains & Routes** and verify that it is reachable over public HTTPS. Once the OAuth connection works, you can remove the old domain binding and the old Worker's `MCP_TOKEN`. Links to the old hostname stop working after detachment. For images still in R2, `get_image` can issue a fresh signed link. [Cloudflare secrets documentation](https://developers.cloudflare.com/workers/configuration/secrets/)
-
-### 3. Sign in from Claude
-
-1. In Claude, go to **Customize → Connectors → Add custom connector**.
-2. Enter the complete URL, such as `https://img.example.com/mcp`.
-3. Set **Authentication** to **Sign in now** and **OAuth client** to **Register automatically**. Leave request headers blank.
-4. On the authorization page, check the client name and redirect address, enter `AUTH_PASSWORD`, and approve access. Enable the connector in a new conversation.
-
-The OAuth Worker publishes standard discovery metadata and uses the `WWW-Authenticate` response header to advertise the sign-in flow. Signed links can be opened directly until their own expiration. [Claude connector documentation](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
-
-### Image parameters and verification
-
-- `generate_image` and `edit_image` accept `n`, which defaults to 1. Specify it only when the user explicitly asks for multiple images. The server caps integers above 4 at 4. Multiple images default to WebP when the format is omitted.
-- Each image is stored separately and returned with its own `image_id` and signed link. The server controls the requested model and count so `extra_params` cannot override them.
-- Use `get_image` to issue another link while the image is still in R2. Download links last 72 hours by default. An upload link lasts 15 minutes and accepts a single successful upload of up to 20 MB.
-- In `oauth/`, run `npm run check` to execute tests and verify the bundle. Use `npm test` to run just the tests. After deploying, connect MCP Inspector to `/mcp` over HTTP. Check for a 401 with an authentication challenge before sign-in and inspect the tool list after authenticating. Call `list_models` for a smoke test. [MCP Inspector documentation](https://modelcontextprotocol.io/docs/tools/inspector)
-
 ## Option 1: Single-file Worker
 
 Claude can call tools. Add a custom image-generation connector and ask for an image directly in a claude.ai conversation. Claude writes the prompt, calls an OpenAI gpt-image model, and can send the original image back as a file.
@@ -191,6 +142,55 @@ The Worker queries `/v1/models` to choose the latest available gpt-image model. 
 - Upload links last 15 minutes and accept a single successful upload of up to 20 MB.
 - An R2 lifecycle rule deletes images after seven days.
 - The API key has only the required image-generation permissions. The project uses a spend limit.
+
+## Option 2: OAuth
+
+Use this option to sign in from Claude. The Worker runs Cloudflare's stateless Agents SDK MCP handler and OAuth Provider. A dedicated KV namespace holds OAuth state. Image generation, editing, signed uploads, and downloads continue to use R2.
+
+### 1. Set up Cloudflare resources
+
+Run these commands in the cloned repository. Wrangler opens a browser to sign in to Cloudflare.
+
+```bash
+cd oauth
+npm ci
+npx wrangler login
+npx wrangler kv namespace create image-mcp-oauth
+```
+
+Edit [`oauth/wrangler.jsonc`](oauth/wrangler.jsonc). Set the Worker name, the namespace ID for `OAUTH_KV`, the R2 bucket name for `BUCKET`, and `PUBLIC_ORIGIN` to the exact HTTPS origin you will assign to the Worker, for example `https://img.example.com`. Configure a seven-day object lifecycle rule on the bucket. If you have an existing deployment, you can reuse its bucket, objects, and lifecycle rule.
+
+### 2. Configure secrets and deploy
+
+For a fresh deployment, create a private `.dev.vars` file inside `oauth/` and replace the sample values. Use a password manager to generate an independent strong password and signing key. `AUTH_PASSWORD` needs at least 16 characters. Keep the file out of version control.
+
+```dotenv
+OPENAI_API_KEY=your-OpenAI-API-key
+DOWNLOAD_SIGNING_KEY=your-random-signing-key
+AUTH_PASSWORD=your-random-login-password
+```
+
+```bash
+npx wrangler deploy --secrets-file .dev.vars
+```
+
+When upgrading an existing Worker, you can include only the new `AUTH_PASSWORD` in `--secrets-file` to retain the Worker's existing `OPENAI_API_KEY` and `DOWNLOAD_SIGNING_KEY`. In the Cloudflare dashboard, add the custom domain under **Settings → Domains & Routes** and verify that it is reachable over public HTTPS. Once the OAuth connection works, you can remove the old domain binding and the old Worker's `MCP_TOKEN`. Links to the old hostname stop working after detachment. For images still in R2, `get_image` can issue a fresh signed link. [Cloudflare secrets documentation](https://developers.cloudflare.com/workers/configuration/secrets/)
+
+### 3. Sign in from Claude
+
+1. In Claude, go to **Customize → Connectors → Add custom connector**.
+2. Enter the complete URL, such as `https://img.example.com/mcp`.
+3. Set **Authentication** to **Sign in now** and **OAuth client** to **Register automatically**. Leave request headers blank.
+4. On the authorization page, check the client name and redirect address, enter `AUTH_PASSWORD`, and approve access. Enable the connector in a new conversation.
+
+The OAuth Worker publishes standard discovery metadata and uses the `WWW-Authenticate` response header to advertise the sign-in flow. Signed links can be opened directly until their own expiration. [Claude connector documentation](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
+
+### Image parameters and verification
+
+- `generate_image` and `edit_image` accept `n`, which defaults to 1. Specify it only when the user explicitly asks for multiple images. The server caps integers above 4 at 4. Multiple images default to WebP when the format is omitted.
+- Each image is stored separately and returned with its own `image_id` and signed link. The server controls the requested model and count so `extra_params` cannot override them.
+- Use `get_image` to issue another link while the image is still in R2. Download links last 72 hours by default. An upload link lasts 15 minutes and accepts a single successful upload of up to 20 MB.
+- In `oauth/`, run `npm run check` to execute tests and verify the bundle. Use `npm test` to run just the tests. After deploying, connect MCP Inspector to `/mcp` over HTTP. Check for a 401 with an authentication challenge before sign-in and inspect the tool list after authenticating. Call `list_models` for a smoke test. [MCP Inspector documentation](https://modelcontextprotocol.io/docs/tools/inspector)
 
 ## Community
 

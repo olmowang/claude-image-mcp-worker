@@ -9,55 +9,6 @@
 | [方案一 单文件 Worker](#方案一-单文件-worker) | 固定 Bearer 令牌请求头 | 在 Cloudflare 后台粘贴 [`worker.js`](worker.js) |
 | [方案二 OAuth](#方案二-oauth) | OAuth 登录 | 用 Wrangler 部署 [`oauth/`](oauth/) |
 
-## 方案二 OAuth
-
-适合希望在 Claude 中通过登录授权的用户。Worker 使用 Cloudflare Agents SDK 的无状态 MCP handler 和 Cloudflare OAuth Provider。OAuth 登录状态存入专用 KV。生图、改图和签名上传下载继续使用 R2。
-
-### 1. 配置 Cloudflare 资源
-
-在克隆的仓库中运行以下命令。Wrangler 通过浏览器登录 Cloudflare。
-
-```bash
-cd oauth
-npm ci
-npx wrangler login
-npx wrangler kv namespace create image-mcp-oauth
-```
-
-在 [`oauth/wrangler.jsonc`](oauth/wrangler.jsonc) 中设置自己的 Worker 名称、`OAUTH_KV` 命名空间 ID 和 `BUCKET` 对应的 R2 桶名，并将 `PUBLIC_ORIGIN` 设为要绑定的 HTTPS 来源地址，例如 `https://img.example.com`。为桶设置 7 天对象生命周期规则。已有部署可以复用原桶和其中的对象，沿用已配置的清理规则。
-
-### 2. 设置密钥并部署
-
-新部署在 `oauth/` 下准备一个仅自己可读的 `.dev.vars` 文件，将示例值替换为真实值。用密码管理器分别生成独立的高强度随机密码和签名密钥。`AUTH_PASSWORD` 至少 16 个字符。将文件保留在版本控制之外。
-
-```dotenv
-OPENAI_API_KEY=你的-OpenAI-API-key
-DOWNLOAD_SIGNING_KEY=独立的随机签名密钥
-AUTH_PASSWORD=独立的随机登录密码
-```
-
-```bash
-npx wrangler deploy --secrets-file .dev.vars
-```
-
-如果升级现有 Worker，可以让 `--secrets-file` 只包含新的 `AUTH_PASSWORD`，Wrangler 会沿用该 Worker 上已有的 `OPENAI_API_KEY` 和 `DOWNLOAD_SIGNING_KEY`。在 Cloudflare 后台的 **Settings → Domains & Routes** 添加自定义域名，确保新地址通过公网 HTTPS 可达。确认 OAuth 连接可用后，可以移除旧域名绑定和旧 Worker 的 `MCP_TOKEN`。解绑后指向旧域名的链接会失效，桶中尚未过期的图片可用 `get_image` 重新获取签名链接。 [Cloudflare Secret 文档](https://developers.cloudflare.com/workers/configuration/secrets/)
-
-### 3. 在 Claude 登录
-
-1. 在 Claude 打开 **Customize → Connectors → Add custom connector**。
-2. 填写完整地址，例如 `https://img.example.com/mcp`。
-3. **Authentication** 选 **Sign in now**，**OAuth client** 选 **Register automatically**，请求头留空。
-4. 在 Worker 的登录页检查客户端名称和回调地址，输入 `AUTH_PASSWORD` 并同意授权。在新对话中启用连接器。
-
-OAuth 版本通过标准的 OAuth 元数据端点和 `WWW-Authenticate` 响应头让 Claude 发现登录入口。签名链接有各自的有效期，可直接访问。 [Claude 官方连接器说明](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
-
-### 生图参数和验证
-
-- `generate_image` 和 `edit_image` 的 `n` 默认是 1，只在用户明确要求多张时设置。大于 4 的整数按 4 处理。多张且未指定输出格式时使用 WebP。
-- 每张图片单独保存并返回 `image_id` 和签名链接。服务端控制模型和张数，避免 `extra_params` 覆盖这些字段。
-- `get_image` 可在图片仍保存在 R2 时补发链接。下载链接默认 72 小时有效。签名上传链接有效 15 分钟，可成功上传一次，文件不超过 20 MB。
-- 在 `oauth/` 中运行 `npm run check`，执行测试并验证打包。只运行测试时使用 `npm test`。上线后可以用 MCP Inspector 以 HTTP 连接 `/mcp`，检查未登录时的 401 和认证提示，以及登录后的工具列表。可先用 `list_models` 检查调用。 [MCP Inspector 文档](https://modelcontextprotocol.io/docs/tools/inspector)
-
 ## 方案一 单文件 Worker
 
 Claude 本身不会画图，但它可以调用工具。只要给它接上一个生图用的 MCP 连接器，就能在 claude.ai 的对话里直接说“画一张……”，Claude 写好提示词、调用 OpenAI 的 gpt-image 模型，再把原图作为文件发到聊天里。
@@ -200,6 +151,55 @@ Worker 提供 5 个工具：
 - 上传链接 15 分钟有效、只能成功上传一次、最大 20 MB。
 - 图片 7 天后由 R2 生命周期规则自动删除。
 - API key 只给生图相关的最小权限，项目设了预算上限。
+
+## 方案二 OAuth
+
+适合希望在 Claude 中通过登录授权的用户。Worker 使用 Cloudflare Agents SDK 的无状态 MCP handler 和 Cloudflare OAuth Provider。OAuth 登录状态存入专用 KV。生图、改图和签名上传下载继续使用 R2。
+
+### 1. 配置 Cloudflare 资源
+
+在克隆的仓库中运行以下命令。Wrangler 通过浏览器登录 Cloudflare。
+
+```bash
+cd oauth
+npm ci
+npx wrangler login
+npx wrangler kv namespace create image-mcp-oauth
+```
+
+在 [`oauth/wrangler.jsonc`](oauth/wrangler.jsonc) 中设置自己的 Worker 名称、`OAUTH_KV` 命名空间 ID 和 `BUCKET` 对应的 R2 桶名，并将 `PUBLIC_ORIGIN` 设为要绑定的 HTTPS 来源地址，例如 `https://img.example.com`。为桶设置 7 天对象生命周期规则。已有部署可以复用原桶和其中的对象，沿用已配置的清理规则。
+
+### 2. 设置密钥并部署
+
+新部署在 `oauth/` 下准备一个仅自己可读的 `.dev.vars` 文件，将示例值替换为真实值。用密码管理器分别生成独立的高强度随机密码和签名密钥。`AUTH_PASSWORD` 至少 16 个字符。将文件保留在版本控制之外。
+
+```dotenv
+OPENAI_API_KEY=你的-OpenAI-API-key
+DOWNLOAD_SIGNING_KEY=独立的随机签名密钥
+AUTH_PASSWORD=独立的随机登录密码
+```
+
+```bash
+npx wrangler deploy --secrets-file .dev.vars
+```
+
+如果升级现有 Worker，可以让 `--secrets-file` 只包含新的 `AUTH_PASSWORD`，Wrangler 会沿用该 Worker 上已有的 `OPENAI_API_KEY` 和 `DOWNLOAD_SIGNING_KEY`。在 Cloudflare 后台的 **Settings → Domains & Routes** 添加自定义域名，确保新地址通过公网 HTTPS 可达。确认 OAuth 连接可用后，可以移除旧域名绑定和旧 Worker 的 `MCP_TOKEN`。解绑后指向旧域名的链接会失效，桶中尚未过期的图片可用 `get_image` 重新获取签名链接。 [Cloudflare Secret 文档](https://developers.cloudflare.com/workers/configuration/secrets/)
+
+### 3. 在 Claude 登录
+
+1. 在 Claude 打开 **Customize → Connectors → Add custom connector**。
+2. 填写完整地址，例如 `https://img.example.com/mcp`。
+3. **Authentication** 选 **Sign in now**，**OAuth client** 选 **Register automatically**，请求头留空。
+4. 在 Worker 的登录页检查客户端名称和回调地址，输入 `AUTH_PASSWORD` 并同意授权。在新对话中启用连接器。
+
+OAuth 版本通过标准的 OAuth 元数据端点和 `WWW-Authenticate` 响应头让 Claude 发现登录入口。签名链接有各自的有效期，可直接访问。 [Claude 官方连接器说明](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
+
+### 生图参数和验证
+
+- `generate_image` 和 `edit_image` 的 `n` 默认是 1，只在用户明确要求多张时设置。大于 4 的整数按 4 处理。多张且未指定输出格式时使用 WebP。
+- 每张图片单独保存并返回 `image_id` 和签名链接。服务端控制模型和张数，避免 `extra_params` 覆盖这些字段。
+- `get_image` 可在图片仍保存在 R2 时补发链接。下载链接默认 72 小时有效。签名上传链接有效 15 分钟，可成功上传一次，文件不超过 20 MB。
+- 在 `oauth/` 中运行 `npm run check`，执行测试并验证打包。只运行测试时使用 `npm test`。上线后可以用 MCP Inspector 以 HTTP 连接 `/mcp`，检查未登录时的 401 和认证提示，以及登录后的工具列表。可先用 `list_models` 检查调用。 [MCP Inspector 文档](https://modelcontextprotocol.io/docs/tools/inspector)
 
 ## 友情链接
 
