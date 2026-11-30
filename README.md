@@ -189,10 +189,14 @@ npx wrangler deploy --secrets-file .dev.vars
 
 1. 在 Claude 打开 **Customize → Connectors → Add custom connector**。
 2. 填写完整地址，例如 `https://img.example.com/mcp`。
-3. **Authentication** 选 **Sign in now**，**OAuth client** 选 **Register automatically**，请求头留空。
+3. **Authentication** 选 **Sign in now**，**OAuth client** 选 **Use Claude's published identity**，请求头留空。
 4. 在 Worker 的登录页检查客户端名称和回调地址，输入 `AUTH_PASSWORD` 并同意授权。在新对话中启用连接器。
 
 OAuth 版本通过标准的 OAuth 元数据端点和 `WWW-Authenticate` 响应头让 Claude 发现登录入口。签名链接有各自的有效期，可直接访问。 [Claude 官方连接器说明](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
+
+### 按需开启动态客户端注册（DCR）
+
+默认仅支持 Claude 的 **Use Claude's published identity**（CIMD）。如果需要 DCR，将 [`oauth/wrangler.jsonc`](oauth/wrangler.jsonc) 中的 `ENABLE_DCR` 改为 `"true"` 并重新部署 Worker，然后在 Claude 的 **OAuth client** 中选择 **Register automatically**。
 
 ### 生图参数和验证
 

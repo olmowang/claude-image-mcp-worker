@@ -9,7 +9,9 @@
   "minify": true,
   "vars": {
     // Public HTTPS origin without a path. Match the Custom Domain you attach.
-    "PUBLIC_ORIGIN": "https://image.example.com"
+    "PUBLIC_ORIGIN": "https://image.example.com",
+    // Set to "true" to enable OAuth dynamic client registration (DCR).
+    "ENABLE_DCR": "false"
   },
   "r2_buckets": [
     { "binding": "BUCKET", "bucket_name": "image-mcp-official" }

@@ -20,11 +20,12 @@ export default {
     }
 
     const resource = `${origin}${MCP_PATH}`;
+    const enableDcr = env.ENABLE_DCR === "true";
     const issuer = new OAuthAuthorizationServer({
       issuer: origin,
       resources: [resource],
       defaultResource: resource,
-      clientRegistrationEndpoint: REGISTRATION_PATH,
+      ...(enableDcr ? { clientRegistrationEndpoint: REGISTRATION_PATH } : {}),
       clientIdMetadataDocumentEnabled: true,
       accessTokenTTL: 60 * 60,
     });
@@ -38,7 +39,7 @@ export default {
       return server.fetch(request, env, ctx);
     }
     if (path === AUTHORIZE_PATH) return authorize(request, env, issuer.getOAuthApi(env));
-    if (path === REGISTRATION_PATH && request.method === "POST") {
+    if (enableDcr && path === REGISTRATION_PATH && request.method === "POST") {
       const limited = await checkRateLimit(request, env, "registration");
       if (limited) return limited;
     }

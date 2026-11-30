@@ -180,10 +180,14 @@ When upgrading an existing Worker, you can include only the new `AUTH_PASSWORD` 
 
 1. In Claude, go to **Customize → Connectors → Add custom connector**.
 2. Enter the complete URL, such as `https://img.example.com/mcp`.
-3. Set **Authentication** to **Sign in now** and **OAuth client** to **Register automatically**. Leave request headers blank.
+3. Set **Authentication** to **Sign in now** and **OAuth client** to **Use Claude's published identity**. Leave request headers blank.
 4. On the authorization page, check the client name and redirect address, enter `AUTH_PASSWORD`, and approve access. Enable the connector in a new conversation.
 
 The OAuth Worker publishes standard discovery metadata and uses the `WWW-Authenticate` response header to advertise the sign-in flow. Signed links can be opened directly until their own expiration. [Claude connector documentation](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
+
+### Optional dynamic client registration (DCR)
+
+By default, the only supported **OAuth client** option in Claude is **Use Claude's published identity** (CIMD). To enable DCR, set `ENABLE_DCR` to `"true"` in [`oauth/wrangler.jsonc`](oauth/wrangler.jsonc) and redeploy the Worker. Then select **Register automatically** under **OAuth client** in Claude.
 
 ### Image parameters and verification
 
